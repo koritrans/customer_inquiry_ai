@@ -10,6 +10,8 @@ import {
   getConversationsBySessionId,
   insertConversation,
   getStatistics,
+  deleteAllInquiryExamples,
+  deduplicateInquiryExamples,
 } from "./db";
 import { invokeLLM } from "./_core/llm";
 import { nanoid } from "nanoid";
@@ -120,10 +122,16 @@ export const appRouter = router({
         z.object({
           fileBase64: z.string(),
           fileName: z.string(),
+          mode: z.enum(["add", "replace", "deduplicate"]).default("add"),
         })
       )
       .mutation(async ({ input }) => {
         try {
+          // 置き換えモード：既存データを削除
+          if (input.mode === "replace") {
+            await deleteAllInquiryExamples();
+          }
+
           // Base64をバッファに変換
           const buffer = Buffer.from(input.fileBase64, "base64");
 
@@ -159,7 +167,12 @@ export const appRouter = router({
             });
           }
 
-          return { success: true, count: results.length };
+          // 重複削除モード：重複を削除
+          if (input.mode === "deduplicate") {
+            await deduplicateInquiryExamples();
+          }
+
+          return { success: true, count: results.length, mode: input.mode };
         } catch (error) {
           if (error instanceof TRPCError) {
             throw error;

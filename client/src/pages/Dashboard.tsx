@@ -27,6 +27,9 @@ export default function Dashboard() {
   const [rallyInquiries, setRallyInquiries] = useState<string[]>(["", "", "", ""]);
   const [rallyResponses, setRallyResponses] = useState<string[]>(["", "", "", ""]);
 
+  // Excel取り込みモード
+  const [uploadMode, setUploadMode] = useState<"add" | "replace" | "deduplicate">("add");
+
   // Queries
   const statisticsQuery = trpc.inquiry.getStatistics.useQuery(undefined, {
     refetchInterval: 5000, // 5秒ごとに更新
@@ -85,12 +88,14 @@ export default function Dashboard() {
       const response = await uploadExcelMutation.mutateAsync({
         fileBase64: base64,
         fileName: file.name,
+        mode: uploadMode,
       });
 
       const now = new Date();
       const dateStr = now.toLocaleString("ja-JP");
+      const modeLabel = uploadMode === "add" ? "追加" : uploadMode === "replace" ? "置き換え" : "重複削除";
       showMessage(
-        `✓ ${response.count}件を取り込みました (${dateStr})`,
+        `✓ ${response.count}件を${modeLabel}しました (${dateStr})`,
         "success"
       );
       e.target.value = "";
@@ -320,6 +325,45 @@ export default function Dashboard() {
               <br />
               取り込まれたデータはデータベースに永続保存され、AI回答生成時に参照されます。
             </p>
+
+            <div className="mb-6 p-4 bg-[#f0fdf4] border border-[#10b981] rounded-lg">
+              <p className="text-sm font-semibold text-navy mb-3">取り込み方法を選択：</p>
+              <div className="flex gap-4 flex-wrap">
+                <label className="flex items-center gap-2 cursor-pointer">
+                  <input
+                    type="radio"
+                    name="upload-mode"
+                    value="add"
+                    checked={uploadMode === "add"}
+                    onChange={(e) => setUploadMode(e.target.value as "add" | "replace" | "deduplicate")}
+                    className="w-4 h-4"
+                  />
+                  <span className="text-navy">追加（既存データに追加）</span>
+                </label>
+                <label className="flex items-center gap-2 cursor-pointer">
+                  <input
+                    type="radio"
+                    name="upload-mode"
+                    value="replace"
+                    checked={uploadMode === "replace"}
+                    onChange={(e) => setUploadMode(e.target.value as "add" | "replace" | "deduplicate")}
+                    className="w-4 h-4"
+                  />
+                  <span className="text-navy">置き換え（既存データを削除して新しいデータを追加）</span>
+                </label>
+                <label className="flex items-center gap-2 cursor-pointer">
+                  <input
+                    type="radio"
+                    name="upload-mode"
+                    value="deduplicate"
+                    checked={uploadMode === "deduplicate"}
+                    onChange={(e) => setUploadMode(e.target.value as "add" | "replace" | "deduplicate")}
+                    className="w-4 h-4"
+                  />
+                  <span className="text-navy">重複削除（重複を削除）</span>
+                </label>
+              </div>
+            </div>
 
             <div className="border-2 border-dashed border-[#d4af37] rounded-lg p-8 text-center hover:bg-[#faf6f1] transition-colors">
               <input

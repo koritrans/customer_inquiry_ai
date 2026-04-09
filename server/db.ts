@@ -186,3 +186,45 @@ export async function getStatistics() {
     };
   }
 }
+
+/**
+ * 既存データをすべて削除（置き換えモード用）
+ */
+export async function deleteAllInquiryExamples() {
+  const db = await getDb();
+  if (!db) throw new Error("Database not available");
+  return db.delete(inquiryExamples);
+}
+
+/**
+ * 重複を削除（同じinquiryとanswerの組み合わせを1件だけ保持）
+ */
+export async function deduplicateInquiryExamples() {
+  const db = await getDb();
+  if (!db) throw new Error("Database not available");
+  
+  // 全データを取得
+  const allExamples = await db.select().from(inquiryExamples);
+  
+  // inquiry + answerの組み合わせでグループ化し、最初のIDだけを保持
+  const seenKeys = new Set<string>();
+  const idsToDelete: number[] = [];
+  
+  for (const example of allExamples) {
+    const key = `${example.inquiry}|${example.answer}`;
+    if (seenKeys.has(key)) {
+      idsToDelete.push(example.id);
+    } else {
+      seenKeys.add(key);
+    }
+  }
+  
+  // 重複IDを削除
+  if (idsToDelete.length > 0) {
+    for (const id of idsToDelete) {
+      await db.delete(inquiryExamples).where(eq(inquiryExamples.id, id));
+    }
+  }
+  
+  return { deletedCount: idsToDelete.length };
+}
