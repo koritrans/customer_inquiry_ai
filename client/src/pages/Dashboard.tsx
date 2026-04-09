@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { useAuth } from "@/_core/hooks/useAuth";
 import { trpc } from "@/lib/trpc";
 import { Upload, MessageSquare, Repeat2, LogOut } from "lucide-react";
@@ -27,10 +27,22 @@ export default function Dashboard() {
   const [rallyInquiries, setRallyInquiries] = useState<string[]>(["", "", "", ""]);
   const [rallyResponses, setRallyResponses] = useState<string[]>(["", "", "", ""]);
 
+  // Queries
+  const statisticsQuery = trpc.inquiry.getStatistics.useQuery(undefined, {
+    refetchInterval: 5000, // 5秒ごとに更新
+  });
+
   // Mutations
   const uploadExcelMutation = trpc.inquiry.uploadExcel.useMutation();
   const generateResponseMutation = trpc.inquiry.generateResponse.useMutation();
   const saveConversationMutation = trpc.inquiry.saveConversation.useMutation();
+
+  // Excel取り込み後に統計情報を更新
+  useEffect(() => {
+    if (uploadExcelMutation.isSuccess) {
+      statisticsQuery.refetch();
+    }
+  }, [uploadExcelMutation.isSuccess, statisticsQuery]);
 
   const showMessage = (text: string, type: "success" | "error") => {
     setMessage(text);
@@ -196,20 +208,36 @@ export default function Dashboard() {
     <div className="min-h-screen bg-cream">
       {/* ヘッダー */}
       <header className="bg-white border-b border-[#e0d5c7] shadow-soft">
-        <div className="max-w-6xl mx-auto px-4 py-4 flex justify-between items-center">
-          <h1 className="text-2xl font-bold text-navy">
-            お問い合わせ対応AI
-          </h1>
-          <button
-            onClick={() => {
-              logout();
-              window.location.href = "/";
-            }}
-            className="flex items-center gap-2 px-4 py-2 text-navy hover:bg-[#f5f0e8] rounded-lg transition-colors"
-          >
-            <LogOut className="w-4 h-4" />
-            ログアウト
-          </button>
+        <div className="max-w-6xl mx-auto px-4 py-4">
+          <div className="flex justify-between items-center mb-3">
+            <h1 className="text-2xl font-bold text-navy">
+              お問い合わせ対応AI
+            </h1>
+            <button
+              onClick={() => {
+                logout();
+                window.location.href = "/";
+              }}
+              className="flex items-center gap-2 px-4 py-2 text-navy hover:bg-[#f5f0e8] rounded-lg transition-colors"
+            >
+              <LogOut className="w-4 h-4" />
+              ログアウト
+            </button>
+          </div>
+          {/* 統計情報 */}
+          <div className="flex gap-6 text-sm text-secondary flex-wrap">
+            <div>
+              <span className="font-semibold text-navy">登録件数:</span> {statisticsQuery.data?.totalCount || 0}件
+            </div>
+            <div>
+              <span className="font-semibold text-navy">本日取り込み:</span> {statisticsQuery.data?.todayCount || 0}件
+            </div>
+            {statisticsQuery.data?.lastUploadedAt && (
+              <div>
+                <span className="font-semibold text-navy">最終更新:</span> {new Date(statisticsQuery.data.lastUploadedAt).toLocaleString("ja-JP")}
+              </div>
+            )}
+          </div>
         </div>
       </header>
 

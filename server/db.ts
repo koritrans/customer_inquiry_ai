@@ -1,4 +1,4 @@
-import { eq } from "drizzle-orm";
+import { eq, desc } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/mysql2";
 import { InsertUser, users, inquiryExamples, conversations } from "../drizzle/schema";
 import { ENV } from './_core/env';
@@ -131,4 +131,58 @@ export async function insertConversation(
     userInquiry,
     aiResponse,
   });
+}
+
+
+/**
+ * 統計情報取得
+ */
+export async function getStatistics() {
+  const db = await getDb();
+  if (!db) {
+    return {
+      totalCount: 0,
+      lastUploadedAt: null,
+      todayCount: 0,
+    };
+  }
+
+  try {
+    // 全件数
+    const allExamples = await db.select().from(inquiryExamples);
+    const totalCount = allExamples.length;
+
+    // 最終取り込み日時（最新レコード）
+    const lastExample = await db
+      .select()
+      .from(inquiryExamples)
+      .orderBy(desc(inquiryExamples.createdAt))
+      .limit(1);
+    
+    let lastUploadedAt: Date | null = null;
+    if (lastExample.length > 0) {
+      lastUploadedAt = lastExample[0].createdAt;
+    }
+
+    // 本日の取り込み件数
+    const today = new Date();
+    today.setHours(0, 0, 0, 0);
+    const todayExamples = allExamples.filter(
+      (ex) => ex.createdAt >= today
+    );
+    const todayCount = todayExamples.length;
+
+    return {
+      totalCount,
+      lastUploadedAt,
+      todayCount,
+    };
+  } catch (error) {
+    console.error("[Database] Failed to get statistics:", error);
+    return {
+      totalCount: 0,
+      lastUploadedAt: null,
+      todayCount: 0,
+    };
+  }
 }

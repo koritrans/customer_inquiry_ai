@@ -9,6 +9,7 @@ import {
   insertInquiryExample,
   getConversationsBySessionId,
   insertConversation,
+  getStatistics,
 } from "./db";
 import { invokeLLM } from "./_core/llm";
 import { nanoid } from "nanoid";
@@ -176,6 +177,14 @@ export const appRouter = router({
      */
     getExamples: publicProcedure.query(async () => {
       return getAllInquiryExamples();
+    }),
+
+    /**
+     * 統計情報取得
+     * DB登録件数、最終取り込み日時、本日取り込み件数
+     */
+    getStatistics: publicProcedure.query(async () => {
+      return getStatistics();
     }),
 
     /**
