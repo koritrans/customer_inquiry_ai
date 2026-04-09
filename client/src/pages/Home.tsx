@@ -16,24 +16,18 @@ export default function Home() {
     }
   }, [isAuthenticated, loading]);
 
-  const loginMutation = trpc.auth.login.useMutation({
-    onSuccess: () => {
-      window.location.href = "/dashboard";
-    },
-    onError: (err) => {
-      setError(err.message || "ログインに失敗しました");
-    },
-  });
+  const checkAuthMutation = trpc.auth.checkAuth.useMutation();
 
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
     setError("");
     setIsLoading(true);
-
     try {
-      await loginMutation.mutateAsync({ password });
-    } catch (err) {
+      await checkAuthMutation.mutateAsync({ password });
+      window.location.href = "/dashboard";
+    } catch (err: any) {
       console.error("Login error:", err);
+      setError(err.message || "ログインに失敗しました");
     } finally {
       setIsLoading(false);
     }

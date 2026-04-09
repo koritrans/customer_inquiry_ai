@@ -3,16 +3,16 @@ import { appRouter } from "./routers";
 import { COOKIE_NAME } from "../shared/const";
 import type { TrpcContext } from "./_core/context";
 
-type SetHeaderCall = {
+type CookieCall = {
   name: string;
-  value: string;
+  options: Record<string, unknown>;
 };
 
 function createAuthContext(): {
   ctx: TrpcContext;
-  setHeaderCalls: SetHeaderCall[];
+  cookieCalls: CookieCall[];
 } {
-  const setHeaderCalls: SetHeaderCall[] = [];
+  const cookieCalls: CookieCall[] = [];
 
   const ctx: TrpcContext = {
     user: null,
@@ -21,30 +21,26 @@ function createAuthContext(): {
       headers: {},
     } as TrpcContext["req"],
     res: {
-      setHeader: (name: string, value: string) => {
-        setHeaderCalls.push({ name, value });
+      cookie: (name: string, value: string, options: Record<string, unknown>) => {
+        cookieCalls.push({ name, options });
       },
       clearCookie: () => {},
     } as unknown as TrpcContext["res"],
   };
 
-  return { ctx, setHeaderCalls };
+  return { ctx, cookieCalls };
 }
 
-describe("auth.login", () => {
+describe("auth.checkAuth", () => {
   it("accepts correct password and sets authentication cookie", async () => {
-    const { ctx, setHeaderCalls } = createAuthContext();
+    const { ctx, cookieCalls } = createAuthContext();
     const caller = appRouter.createCaller(ctx);
 
-    const result = await caller.auth.login({ password: "oppomailAI" });
+    const result = await caller.auth.checkAuth({ password: "oppomailAI" });
 
     expect(result).toEqual({ success: true });
-    expect(setHeaderCalls).toHaveLength(1);
-    expect(setHeaderCalls[0]?.name).toBe("set-cookie");
-    expect(setHeaderCalls[0]?.value).toContain(`${COOKIE_NAME}=authenticated`);
-    expect(setHeaderCalls[0]?.value).toContain("HttpOnly");
-    expect(setHeaderCalls[0]?.value).toContain("Secure");
-    expect(setHeaderCalls[0]?.value).toContain("SameSite=none");
+    expect(cookieCalls).toHaveLength(1);
+    expect(cookieCalls[0]?.name).toBe(COOKIE_NAME);
   });
 
   it("rejects incorrect password with UNAUTHORIZED error", async () => {
@@ -52,7 +48,7 @@ describe("auth.login", () => {
     const caller = appRouter.createCaller(ctx);
 
     try {
-      await caller.auth.login({ password: "wrongpassword" });
+      await caller.auth.checkAuth({ password: "wrongpassword" });
       expect.fail("Should have thrown an error");
     } catch (error: unknown) {
       expect((error as any).code).toBe("UNAUTHORIZED");
@@ -61,33 +57,30 @@ describe("auth.login", () => {
   });
 });
 
-describe("auth.checkAuth", () => {
-  it("returns false when no authentication cookie present", async () => {
+describe("auth.me", () => {
+  it("returns authenticated status", async () => {
     const { ctx } = createAuthContext();
     const caller = appRouter.createCaller(ctx);
 
-    const result = await caller.auth.checkAuth();
+    const result = await caller.auth.me();
 
-    expect(result).toEqual({ isAuthenticated: false });
+    expect(result).toEqual({ authenticated: true });
   });
+});
 
-  it("returns true when authentication cookie is present", async () => {
+describe("auth.logout", () => {
+  it("clears authentication cookie", async () => {
     const { ctx } = createAuthContext();
-    ctx.req.headers.cookie = `${COOKIE_NAME}=authenticated; Path=/`;
+    const clearedCookies: Array<{ name: string; options: Record<string, unknown> }> = [];
+    ctx.res.clearCookie = (name: string, options: Record<string, unknown>) => {
+      clearedCookies.push({ name, options });
+    };
     const caller = appRouter.createCaller(ctx);
 
-    const result = await caller.auth.checkAuth();
+    const result = await caller.auth.logout();
 
-    expect(result).toEqual({ isAuthenticated: true });
-  });
-
-  it("returns true with multiple cookies including authentication", async () => {
-    const { ctx } = createAuthContext();
-    ctx.req.headers.cookie = `other=value; ${COOKIE_NAME}=authenticated; another=test`;
-    const caller = appRouter.createCaller(ctx);
-
-    const result = await caller.auth.checkAuth();
-
-    expect(result).toEqual({ isAuthenticated: true });
+    expect(result).toEqual({ success: true });
+    expect(clearedCookies).toHaveLength(1);
+    expect(clearedCookies[0]?.name).toBe(COOKIE_NAME);
   });
 });

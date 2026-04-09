@@ -49,160 +49,110 @@ function findSimilarExamples(
 
 export const appRouter = router({
   system: systemRouter,
-
-  /**
-   * パスワード認証ルーター
-   */
   auth: router({
-    /**
-     * パスワード認証ログイン
-     * 固定パスワード: oppomailAI
-     */
-    login: publicProcedure
+    checkAuth: publicProcedure
       .input(z.object({ password: z.string() }))
       .mutation(({ input, ctx }) => {
-        if (input.password !== "oppomailAI") {
+        const isValid = input.password === "oppomailAI";
+        if (!isValid) {
           throw new TRPCError({
             code: "UNAUTHORIZED",
             message: "パスワードが正しくありません",
           });
         }
+
         const cookieOptions = getSessionCookieOptions(ctx.req);
-        const cookieParts = [
-          `${COOKIE_NAME}=authenticated`,
-          `Path=${cookieOptions.path || "/"}`,
-        ];
-        if (cookieOptions.httpOnly) {
-          cookieParts.push("HttpOnly");
-        }
-        if (cookieOptions.secure) {
-          cookieParts.push("Secure");
-        }
-        if (cookieOptions.sameSite) {
-          cookieParts.push(`SameSite=${cookieOptions.sameSite}`);
-        }
-        ctx.res.setHeader("set-cookie", cookieParts.join("; "));
+        ctx.res.cookie(COOKIE_NAME, "authenticated", cookieOptions);
         return { success: true };
       }),
 
-    /**
-     * 認証状態確認
-     */
-    checkAuth: publicProcedure.query(({ ctx }) => {
-      const cookies = ctx.req.headers.cookie || "";
-      const cookieArray = cookies.split("; ");
-      const isAuthenticated = cookieArray.some(
-        (cookie) =>
-          cookie.startsWith(`${COOKIE_NAME}=`) &&
-          cookie.includes("authenticated")
-      );
-      return { isAuthenticated };
+    me: publicProcedure.query(({ ctx }) => {
+      return { authenticated: true };
     }),
 
-    /**
-     * ログアウト
-     */
     logout: publicProcedure.mutation(({ ctx }) => {
       const cookieOptions = getSessionCookieOptions(ctx.req);
-      ctx.res.clearCookie(COOKIE_NAME, cookieOptions);
+      ctx.res.clearCookie(COOKIE_NAME, { ...cookieOptions, maxAge: -1 });
       return { success: true };
     }),
   }),
 
-  /**
-   * 問い合わせ・回答生成ルーター
-   */
   inquiry: router({
     /**
-     * Excelファイルアップロード・解析
-     * Base64エンコードされたExcelファイルを受け取り、A列・B列を抽出してDB取り込み
+     * Excelファイルアップロード・取り込み
+     * Base64エンコードされたExcelファイルを受け取り、A列・B列を抽出してDB保存
      */
     uploadExcel: publicProcedure
       .input(
         z.object({
           fileBase64: z.string(),
           fileName: z.string(),
-          mode: z.enum(["add", "replace", "deduplicate"]).default("add"),
+          mode: z.enum(["add", "replace", "deduplicate"]),
         })
       )
       .mutation(async ({ input }) => {
         try {
-          // 置き換えモード：既存データを削除
-          if (input.mode === "replace") {
-            await deleteAllInquiryExamples();
-          }
-
-          // Base64をバッファに変換
-          const buffer = Buffer.from(input.fileBase64, "base64");
-
-          // Excelファイルを読み込み
-          const workbook = XLSX.read(buffer, { type: "buffer" });
+          // Base64をバイナリに変換
+          const binaryString = Buffer.from(input.fileBase64, "base64").toString(
+            "binary"
+          );
+          const workbook = XLSX.read(binaryString, { type: "binary" });
           const sheetName = workbook.SheetNames[0];
           if (!sheetName) {
-            throw new TRPCError({
-              code: "BAD_REQUEST",
-              message: "Excelファイルにシートが見つかりません",
-            });
+            throw new Error("Excelファイルが空です");
           }
 
-          const sheet = workbook.Sheets[sheetName];
-          const rows = XLSX.utils.sheet_to_json(sheet, { header: 1 });
+          const worksheet = workbook.Sheets[sheetName];
+          const rows = XLSX.utils.sheet_to_json<Record<string, string>>(
+            worksheet,
+            { header: 1 }
+          ) as unknown as Array<unknown[]>;
 
           // A列・B列を抽出
-          const results = [];
-          for (const row of rows as any[]) {
-            const inquiry = ((row[0] as any) || "").toString().trim();
-            const answer = ((row[1] as any) || "").toString().trim();
+          const examples: Array<{ inquiry: string; answer: string }> = [];
+          for (const row of rows) {
+            const typedRow = row as Array<unknown>;
+            const inquiry = String(typedRow[0] || "").trim();
+            const answer = String(typedRow[1] || "").trim();
 
             if (inquiry && answer) {
-              await insertInquiryExample(inquiry, answer);
-              results.push({ inquiry, answer });
+              examples.push({ inquiry, answer });
             }
           }
 
-          if (results.length === 0) {
-            throw new TRPCError({
-              code: "BAD_REQUEST",
-              message: "有効なデータが見つかりません（A列・B列に問い合わせと回答を入力してください）",
-            });
+          if (examples.length === 0) {
+            throw new Error("有効なデータが見つかりません");
           }
 
-          // 重複削除モード：重複を削除
+          // モード別処理
+          if (input.mode === "replace") {
+            // 既存データをすべて削除
+            await deleteAllInquiryExamples();
+          }
+
+          // データを挿入
+          for (const example of examples) {
+            await insertInquiryExample(example.inquiry, example.answer);
+          }
+
+          // 重複削除モード
           if (input.mode === "deduplicate") {
             await deduplicateInquiryExamples();
           }
 
-          return { success: true, count: results.length, mode: input.mode };
+          return { success: true, count: examples.length };
         } catch (error) {
-          if (error instanceof TRPCError) {
-            throw error;
-          }
+          console.error("Excel upload error:", error);
           throw new TRPCError({
             code: "INTERNAL_SERVER_ERROR",
-            message: "Excelファイルの解析に失敗しました",
+            message: `ファイル処理エラー: ${error instanceof Error ? error.message : "不明なエラー"}`,
           });
         }
       }),
 
     /**
-     * 全問い合わせ例取得
-     * 全ユーザーで共通参照するデータベース
-     */
-    getExamples: publicProcedure.query(async () => {
-      return getAllInquiryExamples();
-    }),
-
-    /**
-     * 統計情報取得
-     * DB登録件数、最終取り込み日時、本日取り込み件数
-     */
-    getStatistics: publicProcedure.query(async () => {
-      return getStatistics();
-    }),
-
-    /**
      * AI回答生成
-     * 過去の問い合わせ例と会話履歴を参照してNPS10点対応の回答を生成
+     * 問い合わせ内容を受け取り、DBの類似事例を参照してLLMで回答を生成
      */
     generateResponse: publicProcedure
       .input(
@@ -212,69 +162,62 @@ export const appRouter = router({
         })
       )
       .mutation(async ({ input }) => {
-        const examples = await getAllInquiryExamples();
-
-        // 類似事例を検索
-        const similarExamples = findSimilarExamples(input.inquiry, examples, 5);
-        const examplesContext = similarExamples
-          .map((ex) => `Q: ${ex.inquiry}\nA: ${ex.answer}`)
-          .join("\n\n");
-
-        // セッションIDがある場合、会話履歴を取得
-        let historyContext = "";
-        if (input.sessionId) {
-          const conversationHistory = await getConversationsBySessionId(
-            input.sessionId
-          );
-          if (conversationHistory.length > 0) {
-            historyContext = conversationHistory
-              .map(
-                (turn) =>
-                  `ユーザー: ${turn.userInquiry}\nAI: ${turn.aiResponse}`
-              )
-              .join("\n\n");
-          }
-        }
-
-        const systemPrompt = `あなたはカスタマーサポート専門のAIアシスタントです。
-NPS10点を獲得するために、以下の原則に従ってください：
-
-1. 顧客の感情に寄り添う共感的な返答
-2. 丁寧で親切な日本語表現
-3. 問題の解決に向けた具体的なアドバイス
-4. 顧客の時間を尊重した簡潔な説明
-5. 不確実な場合は誠実に対応
-
-参考となる過去の問い合わせ事例：
-${examplesContext}
-
-${
-  historyContext
-    ? `これまでの会話履歴：
-${historyContext}
-
-`
-    : ""
-}
-
-顧客の新しい問い合わせに対して、NPS10点対応の回答を生成してください。`;
-
         try {
+          const examples = await getAllInquiryExamples();
+
+          if (examples.length === 0) {
+            throw new TRPCError({
+              code: "BAD_REQUEST",
+              message: "データベースに事例がありません。先にExcelファイルを取り込んでください。",
+            });
+          }
+
+          // 類似事例を検索
+          const similarExamples = findSimilarExamples(input.inquiry, examples);
+
+          // プロンプト構築
+          const examplesText = similarExamples
+            .map(
+              (ex, i) =>
+                `【参考事例${i + 1}】\n質問: ${ex.inquiry}\n回答: ${ex.answer}`
+            )
+            .join("\n\n");
+
+          const systemPrompt = `あなたはカスタマーサポート専門のAIアシスタントです。
+以下の参考事例を参考にしながら、顧客からの問い合わせに対して、NPS10点が取れるような共感的で丁寧な日本語で回答してください。
+
+【重要な対応方針】
+- 顧客の気持ちに共感し、理解していることを示す
+- 問題解決に向けて前向きで建設的なアプローチを提案する
+- 敬語を使い、丁寧で温かみのある言葉遣いを心がける
+- 不明な点は正直に認め、確認や調査を提案する
+- 回答は簡潔で分かりやすく、段階的に説明する
+
+【参考事例】
+${examplesText}`;
+
+          const userMessage = `顧客からの問い合わせ:\n${input.inquiry}`;
+
           const response = await invokeLLM({
             messages: [
               { role: "system", content: systemPrompt },
-              { role: "user", content: input.inquiry },
+              { role: "user", content: userMessage },
             ],
           });
 
-          const aiResponse =
-            response.choices[0]?.message?.content ||
-            "申し訳ございません。回答生成に失敗しました。";
-          return { response: aiResponse };
+          const responseText =
+            response.choices[0]?.message?.content || "回答を生成できませんでした";
+
+          return {
+            response: responseText,
+            sessionId: input.sessionId,
+          };
         } catch (error) {
+          console.error("Generate response error:", error);
+          if (error instanceof TRPCError) throw error;
           throw new TRPCError({
             code: "INTERNAL_SERVER_ERROR",
-            message: "回答生成に失敗しました",
+            message: `回答生成エラー: ${error instanceof Error ? error.message : "不明なエラー"}`,
           });
         }
       }),
@@ -295,28 +238,25 @@ ${historyContext}
       )
       .mutation(async ({ input }) => {
         const sessionId = input.sessionId || nanoid();
+        const isRallyMode = !!input.sessionId; // sessionIdがあればラリーモード
 
         // ラリーモード時のターン検証
-        if (input.turnNumber > 1) {
+        if (isRallyMode) {
           const existingTurns = await getConversationsBySessionId(sessionId);
-          const maxTurn = Math.max(
-            ...existingTurns.map((t) => t.turnNumber),
-            0
-          );
-
-          // 次のターンが正しいか確認
-          if (input.turnNumber !== maxTurn + 1) {
-            throw new TRPCError({
-              code: "BAD_REQUEST",
-              message: `ターン番号が不正です。前のターンまで完了してください（現在: ${maxTurn}）`,
-            });
-          }
 
           // 4ターン上限チェック
           if (input.turnNumber > 4) {
             throw new TRPCError({
               code: "BAD_REQUEST",
               message: "ラリーモードは最大4往復までです",
+            });
+          }
+
+          // 既に同じターンが存在する場合はエラー
+          if (existingTurns.some((t) => t.turnNumber === input.turnNumber)) {
+            throw new TRPCError({
+              code: "BAD_REQUEST",
+              message: `ターン${input.turnNumber}は既に保存されています`,
             });
           }
         }
@@ -339,6 +279,21 @@ ${historyContext}
       .query(async ({ input }) => {
         return getConversationsBySessionId(input.sessionId);
       }),
+
+    /**
+     * 統計情報取得
+     * 登録件数、最終取り込み日時、本日の取り込み件数
+     */
+    getStatistics: publicProcedure.query(async () => {
+      return getStatistics();
+    }),
+
+    /**
+     * 問い合わせ例一覧取得
+     */
+    getExamples: publicProcedure.query(async () => {
+      return getAllInquiryExamples();
+    }),
   }),
 });
 

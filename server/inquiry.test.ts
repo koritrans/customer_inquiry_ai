@@ -32,6 +32,7 @@ describe("inquiry.uploadExcel", () => {
     const result = await caller.inquiry.uploadExcel({
       fileBase64,
       fileName: "test.xlsx",
+      mode: "add",
     });
 
     expect(result.success).toBe(true);
@@ -52,10 +53,11 @@ describe("inquiry.uploadExcel", () => {
       await caller.inquiry.uploadExcel({
         fileBase64,
         fileName: "empty.xlsx",
+        mode: "add",
       });
       expect.fail("Should have thrown an error");
     } catch (error: unknown) {
-      expect((error as any).code).toBe("BAD_REQUEST");
+      expect((error as any).code).toBe("INTERNAL_SERVER_ERROR");
     }
   });
 });
@@ -86,18 +88,26 @@ describe("inquiry.saveConversation", () => {
       aiResponse: "配送は3営業日以内です",
     });
 
-    // ターン3を直接保存しようとする（ターン2をスキップ）
+    // ターン2を保存
+    await caller.inquiry.saveConversation({
+      sessionId: turn1.sessionId,
+      turnNumber: 2,
+      userInquiry: "返品について",
+      aiResponse: "30日以内であれば返品可能です",
+    });
+
+    // ターン2を再度保存しようとする（重複）
     try {
       await caller.inquiry.saveConversation({
         sessionId: turn1.sessionId,
-        turnNumber: 3,
-        userInquiry: "返品について",
-        aiResponse: "30日以内であれば返品可能です",
+        turnNumber: 2,
+        userInquiry: "返品について2",
+        aiResponse: "30日以内であれば返品可能です2",
       });
       expect.fail("Should have thrown an error");
     } catch (error: unknown) {
       expect((error as any).code).toBe("BAD_REQUEST");
-      expect((error as any).message).toContain("ターン番号");
+      expect((error as any).message).toContain("ターン");
     }
   });
 

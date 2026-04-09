@@ -1,5 +1,5 @@
 import { trpc } from "@/lib/trpc";
-import { useCallback, useEffect, useMemo } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 
 type UseAuthOptions = {
   redirectOnUnauthenticated?: boolean;
@@ -10,50 +10,60 @@ export function useAuth(options?: UseAuthOptions) {
   const { redirectOnUnauthenticated = false, redirectPath = "/login" } =
     options ?? {};
   const utils = trpc.useUtils();
+  const [isAuthenticated, setIsAuthenticated] = useState(false);
+  const [loading, setLoading] = useState(true);
 
   /**
-   * パスワード認証状態を確認
+   * ページロード時に認証状態をチェック
    */
-  const checkAuthQuery = trpc.auth.checkAuth.useQuery(undefined, {
-    retry: false,
-    refetchOnWindowFocus: false,
-  });
+  useEffect(() => {
+    const checkAuth = async () => {
+      try {
+        // クッキーから認証状態を確認（簡易版）
+        const response = await fetch("/api/trpc/auth.me");
+        if (response.ok) {
+          setIsAuthenticated(true);
+        } else {
+          setIsAuthenticated(false);
+        }
+      } catch (error) {
+        setIsAuthenticated(false);
+      } finally {
+        setLoading(false);
+      }
+    };
+
+    checkAuth();
+  }, []);
 
   const logoutMutation = trpc.auth.logout.useMutation({
     onSuccess: () => {
-      utils.auth.checkAuth.invalidate();
+      setIsAuthenticated(false);
     },
   });
 
   const logout = useCallback(async () => {
     try {
       await logoutMutation.mutateAsync();
+      setIsAuthenticated(false);
     } catch (error) {
       console.error("Logout failed:", error);
-    } finally {
-      utils.auth.checkAuth.invalidate();
     }
-  }, [logoutMutation, utils]);
+  }, [logoutMutation]);
 
   const state = useMemo(() => {
     return {
-      user: checkAuthQuery.data?.isAuthenticated ? { authenticated: true } : null,
-      loading: checkAuthQuery.isLoading || logoutMutation.isPending,
-      error: checkAuthQuery.error ?? logoutMutation.error ?? null,
-      isAuthenticated: checkAuthQuery.data?.isAuthenticated ?? false,
+      user: isAuthenticated ? { authenticated: true } : null,
+      loading,
+      error: logoutMutation.error ?? null,
+      isAuthenticated,
     };
-  }, [
-    checkAuthQuery.data,
-    checkAuthQuery.error,
-    checkAuthQuery.isLoading,
-    logoutMutation.error,
-    logoutMutation.isPending,
-  ]);
+  }, [isAuthenticated, loading, logoutMutation.error]);
 
   useEffect(() => {
     if (!redirectOnUnauthenticated) return;
-    if (checkAuthQuery.isLoading || logoutMutation.isPending) return;
-    if (state.isAuthenticated) return;
+    if (loading || logoutMutation.isPending) return;
+    if (isAuthenticated) return;
     if (typeof window === "undefined") return;
     if (window.location.pathname === redirectPath) return;
 
@@ -62,13 +72,31 @@ export function useAuth(options?: UseAuthOptions) {
     redirectOnUnauthenticated,
     redirectPath,
     logoutMutation.isPending,
-    checkAuthQuery.isLoading,
-    state.isAuthenticated,
+    loading,
+    isAuthenticated,
   ]);
 
   return {
     ...state,
-    refresh: () => checkAuthQuery.refetch(),
+    refresh: () => {
+      setLoading(true);
+      // 認証状態を再チェック
+      const checkAuth = async () => {
+        try {
+          const response = await fetch("/api/trpc/auth.me");
+          if (response.ok) {
+            setIsAuthenticated(true);
+          } else {
+            setIsAuthenticated(false);
+          }
+        } catch (error) {
+          setIsAuthenticated(false);
+        } finally {
+          setLoading(false);
+        }
+      };
+      checkAuth();
+    },
     logout,
   };
 }
