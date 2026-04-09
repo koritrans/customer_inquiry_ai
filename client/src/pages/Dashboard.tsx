@@ -24,17 +24,13 @@ export default function Dashboard() {
 
   // ラリーモード
   const [sessionId, setSessionId] = useState<string | null>(null);
-  const [rallyTurns, setRallyTurns] = useState<RallyTurn[]>([]);
   const [rallyInquiries, setRallyInquiries] = useState<string[]>(["", "", "", ""]);
+  const [rallyResponses, setRallyResponses] = useState<string[]>(["", "", "", ""]);
 
   // Mutations
   const uploadExcelMutation = trpc.inquiry.uploadExcel.useMutation();
   const generateResponseMutation = trpc.inquiry.generateResponse.useMutation();
   const saveConversationMutation = trpc.inquiry.saveConversation.useMutation();
-  const getConversationMutation = trpc.inquiry.getConversation.useQuery(
-    { sessionId: sessionId || "" },
-    { enabled: !!sessionId }
-  );
 
   const showMessage = (text: string, type: "success" | "error") => {
     setMessage(text);
@@ -42,36 +38,56 @@ export default function Dashboard() {
     setTimeout(() => setMessage(""), 5000);
   };
 
-  // Excel取り込み処理
+  // Excel取り込み処理（async/await正しい制御）
   const handleExcelUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
 
     setIsLoading(true);
     try {
-      const reader = new FileReader();
-      reader.onload = async (event) => {
-        const base64 = (event.target?.result as string).split(",")[1];
-        if (!base64) return;
+      const fileBuffer = await new Promise<string>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = (event) => {
+          const result = event.target?.result as string;
+          if (!result) {
+            reject(new Error("ファイルの読み込みに失敗しました"));
+            return;
+          }
+          resolve(result);
+        };
+        reader.onerror = () => {
+          reject(new Error("ファイルの読み込みエラーが発生しました"));
+        };
+        reader.readAsDataURL(file);
+      });
 
-        try {
-          await uploadExcelMutation.mutateAsync({
-            fileBase64: base64,
-            fileName: file.name,
-          });
-          showMessage(
-            "Excelファイルを取り込みました",
-            "success"
-          );
-          e.target.value = "";
-        } catch (err: any) {
-          showMessage(
-            err.message || "ファイルの取り込みに失敗しました",
-            "error"
-          );
-        }
-      };
-      reader.readAsDataURL(file);
+      // Base64文字列を抽出
+      const base64 = fileBuffer.includes(",") ? fileBuffer.split(",")[1] : fileBuffer;
+      if (!base64) {
+        showMessage("ファイル形式が無効です", "error");
+        setIsLoading(false);
+        return;
+      }
+
+      // APIに送信
+      const response = await uploadExcelMutation.mutateAsync({
+        fileBase64: base64,
+        fileName: file.name,
+      });
+
+      const now = new Date();
+      const dateStr = now.toLocaleString("ja-JP");
+      showMessage(
+        `✓ ${response.count}件を取り込みました (${dateStr})`,
+        "success"
+      );
+      e.target.value = "";
+    } catch (err: any) {
+      console.error("Upload error:", err);
+      showMessage(
+        err.message || "ファイルの取り込みに失敗しました",
+        "error"
+      );
     } finally {
       setIsLoading(false);
     }
@@ -119,11 +135,14 @@ export default function Dashboard() {
 
     setIsLoading(true);
     try {
-      const newTurns = [...rallyTurns];
+      const newResponses = [...rallyResponses];
 
-      for (let i = newTurns.length; i <= lastFilledIndex; i++) {
+      for (let i = 0; i <= lastFilledIndex; i++) {
         const inquiry = rallyInquiries[i];
         if (!inquiry.trim()) continue;
+
+        // 既に回答がある場合はスキップ
+        if (newResponses[i]?.trim()) continue;
 
         const response = await generateResponseMutation.mutateAsync({
           inquiry,
@@ -131,10 +150,7 @@ export default function Dashboard() {
         });
         const responseText = typeof response.response === 'string' ? response.response : JSON.stringify(response.response);
 
-        newTurns.push({
-          inquiry,
-          response: responseText,
-        });
+        newResponses[i] = responseText;
 
         // 会話を保存
         const result = await saveConversationMutation.mutateAsync({
@@ -149,7 +165,7 @@ export default function Dashboard() {
         }
       }
 
-      setRallyTurns(newTurns);
+      setRallyResponses(newResponses);
       showMessage("回答を生成しました", "success");
     } catch (err: any) {
       showMessage(
@@ -164,8 +180,8 @@ export default function Dashboard() {
   // ラリーモードリセット
   const handleRallyReset = () => {
     setSessionId(null);
-    setRallyTurns([]);
     setRallyInquiries(["", "", "", ""]);
+    setRallyResponses(["", "", "", ""]);
   };
 
   if (!isAuthenticated) {
@@ -378,18 +394,20 @@ export default function Dashboard() {
                     />
                   </div>
 
-                  {/* 回答表示 */}
+                  {/* 回答入力欄（編集可能） */}
                   <div>
-                    <label className="label-navy">AI生成回答</label>
-                    <div className="h-24 bg-white border-2 border-[#e0d5c7] rounded-lg p-3 overflow-y-auto">
-                      {rallyTurns[index] ? (
-                        <Streamdown>{rallyTurns[index].response}</Streamdown>
-                      ) : (
-                        <p className="text-secondary text-sm">
-                          回答がここに表示されます
-                        </p>
-                      )}
-                    </div>
+                    <label className="label-navy">AI生成回答（編集可能）</label>
+                    <textarea
+                      value={rallyResponses[index]}
+                      onChange={(e) => {
+                        const newResponses = [...rallyResponses];
+                        newResponses[index] = e.target.value;
+                        setRallyResponses(newResponses);
+                      }}
+                      placeholder="回答がここに表示されます（編集可能）"
+                      className="textarea-cream h-24"
+                      disabled={isLoading}
+                    />
                   </div>
                 </div>
               </div>
