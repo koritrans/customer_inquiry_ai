@@ -1,7 +1,7 @@
 import { useState, useEffect } from "react";
 import { useAuth } from "@/_core/hooks/useAuth";
 import { trpc } from "@/lib/trpc";
-import { Lock } from "lucide-react";
+import { Lock, Leaf } from "lucide-react";
 
 export default function Home() {
   const { isAuthenticated, loading } = useAuth();
@@ -44,7 +44,7 @@ export default function Home() {
     return (
       <div className="min-h-screen bg-cream flex items-center justify-center">
         <div className="text-center">
-          <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-[#d4af37] mx-auto mb-4"></div>
+          <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-[#10b981] mx-auto mb-4"></div>
           <p className="text-navy">読み込み中...</p>
         </div>
       </div>
@@ -57,21 +57,22 @@ export default function Home() {
   }
 
   return (
-    <div className="min-h-screen bg-cream flex items-center justify-center px-4">
-      {/* 背景装飾 */}
+    <div className="min-h-screen bg-cream flex items-center justify-center px-4 relative overflow-hidden">
+      {/* 背景装飾 - グリーンテーマ */}
       <div className="absolute inset-0 overflow-hidden pointer-events-none">
-        <div className="absolute top-20 right-10 w-64 h-64 bg-[#d4af37]/5 rounded-full blur-3xl"></div>
-        <div className="absolute bottom-20 left-10 w-80 h-80 bg-[#d4af37]/3 rounded-full blur-3xl"></div>
+        <div className="absolute top-20 right-10 w-64 h-64 bg-[#10b981]/8 rounded-full blur-3xl"></div>
+        <div className="absolute bottom-20 left-10 w-80 h-80 bg-[#34d399]/6 rounded-full blur-3xl"></div>
+        <div className="absolute top-1/2 left-1/2 w-96 h-96 bg-[#14b8a6]/5 rounded-full blur-3xl transform -translate-x-1/2 -translate-y-1/2"></div>
       </div>
 
       {/* ログインカード */}
       <div className="relative z-10 w-full max-w-md">
-        <div className="card-elevated animate-fade-in">
+        <div className="card-elevated animate-fade-in bg-white border-2 border-[#d1fae5]">
           {/* ヘッダー */}
           <div className="text-center mb-8">
             <div className="flex justify-center mb-4">
-              <div className="p-3 bg-[#d4af37]/10 rounded-full">
-                <Lock className="w-8 h-8 text-[#d4af37]" />
+              <div className="p-4 bg-gradient-to-br from-[#10b981]/10 to-[#34d399]/10 rounded-full border border-[#d1fae5]">
+                <Leaf className="w-8 h-8 text-[#10b981]" />
               </div>
             </div>
             <h1 className="text-3xl font-bold text-navy mb-2">
@@ -112,7 +113,7 @@ export default function Home() {
           </form>
 
           {/* フッター */}
-          <div className="mt-6 pt-6 border-t border-[#e0d5c7]">
+          <div className="mt-6 pt-6 border-t border-[#d1fae5]">
             <p className="text-xs text-secondary text-center">
               このアプリケーションはパスワードで保護されています。
               <br />
@@ -123,9 +124,9 @@ export default function Home() {
 
         {/* 下部装飾 */}
         <div className="mt-8 text-center">
-          <div className="divider-gold mb-6"></div>
+          <div className="divider-green mb-6"></div>
           <p className="text-xs text-secondary">
-            神聖幾何学デザイン × AI回答生成
+            モダングリーンデザイン × AI回答生成
           </p>
         </div>
       </div>

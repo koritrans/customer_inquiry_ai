@@ -207,10 +207,10 @@ export default function Dashboard() {
   return (
     <div className="min-h-screen bg-cream">
       {/* ヘッダー */}
-      <header className="bg-white border-b border-[#e0d5c7] shadow-soft">
-        <div className="max-w-6xl mx-auto px-4 py-4">
-          <div className="flex justify-between items-center mb-3">
-            <h1 className="text-2xl font-bold text-navy">
+      <header className="bg-white border-b-2 border-[#d1fae5] shadow-soft">
+        <div className="max-w-6xl mx-auto px-4 py-6">
+          <div className="flex justify-between items-center mb-4">
+            <h1 className="text-3xl font-bold text-[#064e3b]">
               お問い合わせ対応AI
             </h1>
             <button
@@ -218,23 +218,26 @@ export default function Dashboard() {
                 logout();
                 window.location.href = "/";
               }}
-              className="flex items-center gap-2 px-4 py-2 text-navy hover:bg-[#f5f0e8] rounded-lg transition-colors"
+              className="flex items-center gap-2 px-4 py-2 text-[#10b981] hover:bg-[#ecfdf5] rounded-lg transition-colors border border-[#d1fae5]"
             >
               <LogOut className="w-4 h-4" />
               ログアウト
             </button>
           </div>
           {/* 統計情報 */}
-          <div className="flex gap-6 text-sm text-secondary flex-wrap">
-            <div>
-              <span className="font-semibold text-navy">登録件数:</span> {statisticsQuery.data?.totalCount || 0}件
+          <div className="flex gap-8 text-sm text-[#047857] flex-wrap bg-[#f0fdf4] p-4 rounded-lg border border-[#d1fae5]">
+            <div className="flex items-center gap-2">
+              <span className="font-semibold text-[#064e3b]">📊 登録件数:</span> 
+              <span className="font-bold text-[#10b981]">{statisticsQuery.data?.totalCount || 0}件</span>
             </div>
-            <div>
-              <span className="font-semibold text-navy">本日取り込み:</span> {statisticsQuery.data?.todayCount || 0}件
+            <div className="flex items-center gap-2">
+              <span className="font-semibold text-[#064e3b]">📥 本日取り込み:</span> 
+              <span className="font-bold text-[#10b981]">{statisticsQuery.data?.todayCount || 0}件</span>
             </div>
             {statisticsQuery.data?.lastUploadedAt && (
-              <div>
-                <span className="font-semibold text-navy">最終更新:</span> {new Date(statisticsQuery.data.lastUploadedAt).toLocaleString("ja-JP")}
+              <div className="flex items-center gap-2">
+                <span className="font-semibold text-[#064e3b]">🕐 最終更新:</span> 
+                <span className="font-bold text-[#10b981]">{new Date(statisticsQuery.data.lastUploadedAt).toLocaleString("ja-JP")}</span>
               </div>
             )}
           </div>
@@ -267,7 +270,7 @@ export default function Dashboard() {
             className={`flex items-center gap-2 px-6 py-3 rounded-lg font-semibold transition-all ${
               mode === "upload"
                 ? "btn-gold"
-                : "bg-white border-2 border-[#d4af37] text-navy hover:bg-[#faf6f1]"
+                : "bg-white border-2 border-[#10b981] text-[#10b981] hover:bg-[#ecfdf5]"
             }`}
           >
             <Upload className="w-5 h-5" />
@@ -283,7 +286,7 @@ export default function Dashboard() {
             className={`flex items-center gap-2 px-6 py-3 rounded-lg font-semibold transition-all ${
               mode === "create"
                 ? "btn-gold"
-                : "bg-white border-2 border-[#d4af37] text-navy hover:bg-[#faf6f1]"
+                : "bg-white border-2 border-[#10b981] text-[#10b981] hover:bg-[#ecfdf5]"
             }`}
           >
             <MessageSquare className="w-5 h-5" />
@@ -298,7 +301,7 @@ export default function Dashboard() {
             className={`flex items-center gap-2 px-6 py-3 rounded-lg font-semibold transition-all ${
               mode === "rally"
                 ? "btn-gold"
-                : "bg-white border-2 border-[#d4af37] text-navy hover:bg-[#faf6f1]"
+                : "bg-white border-2 border-[#10b981] text-[#10b981] hover:bg-[#ecfdf5]"
             }`}
           >
             <Repeat2 className="w-5 h-5" />
