@@ -1,6 +1,6 @@
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/mysql2";
-import { InsertUser, users } from "../drizzle/schema";
+import { InsertUser, users, inquiryExamples, conversations } from "../drizzle/schema";
 import { ENV } from './_core/env';
 
 let _db: ReturnType<typeof drizzle> | null = null;
@@ -89,4 +89,46 @@ export async function getUserByOpenId(openId: string) {
   return result.length > 0 ? result[0] : undefined;
 }
 
-// TODO: add feature queries here as your schema grows.
+/**
+ * Inquiry Examples操作
+ */
+export async function getAllInquiryExamples() {
+  const db = await getDb();
+  if (!db) return [];
+  return db.select().from(inquiryExamples).orderBy(inquiryExamples.createdAt);
+}
+
+export async function insertInquiryExample(inquiry: string, answer: string) {
+  const db = await getDb();
+  if (!db) throw new Error("Database not available");
+  return db.insert(inquiryExamples).values({ inquiry, answer });
+}
+
+/**
+ * Conversations操作
+ */
+export async function getConversationsBySessionId(sessionId: string) {
+  const db = await getDb();
+  if (!db) return [];
+  return db
+    .select()
+    .from(conversations)
+    .where(eq(conversations.sessionId, sessionId))
+    .orderBy(conversations.turnNumber);
+}
+
+export async function insertConversation(
+  sessionId: string,
+  turnNumber: number,
+  userInquiry: string,
+  aiResponse: string
+) {
+  const db = await getDb();
+  if (!db) throw new Error("Database not available");
+  return db.insert(conversations).values({
+    sessionId,
+    turnNumber,
+    userInquiry,
+    aiResponse,
+  });
+}

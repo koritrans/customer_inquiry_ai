@@ -1,0 +1,421 @@
+import { useState } from "react";
+import { useAuth } from "@/_core/hooks/useAuth";
+import { trpc } from "@/lib/trpc";
+import { Upload, MessageSquare, Repeat2, LogOut } from "lucide-react";
+import { Streamdown } from "streamdown";
+
+type Mode = "upload" | "create" | "rally";
+
+interface RallyTurn {
+  inquiry: string;
+  response: string;
+}
+
+export default function Dashboard() {
+  const { isAuthenticated, logout } = useAuth();
+  const [mode, setMode] = useState<Mode>("upload");
+  const [isLoading, setIsLoading] = useState(false);
+  const [message, setMessage] = useState("");
+  const [messageType, setMessageType] = useState<"success" | "error" | "">("");
+
+  // 新規作成モード
+  const [createInquiry, setCreateInquiry] = useState("");
+  const [createResponse, setCreateResponse] = useState("");
+
+  // ラリーモード
+  const [sessionId, setSessionId] = useState<string | null>(null);
+  const [rallyTurns, setRallyTurns] = useState<RallyTurn[]>([]);
+  const [rallyInquiries, setRallyInquiries] = useState<string[]>(["", "", "", ""]);
+
+  // Mutations
+  const uploadExcelMutation = trpc.inquiry.uploadExcel.useMutation();
+  const generateResponseMutation = trpc.inquiry.generateResponse.useMutation();
+  const saveConversationMutation = trpc.inquiry.saveConversation.useMutation();
+  const getConversationMutation = trpc.inquiry.getConversation.useQuery(
+    { sessionId: sessionId || "" },
+    { enabled: !!sessionId }
+  );
+
+  const showMessage = (text: string, type: "success" | "error") => {
+    setMessage(text);
+    setMessageType(type);
+    setTimeout(() => setMessage(""), 5000);
+  };
+
+  // Excel取り込み処理
+  const handleExcelUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+
+    setIsLoading(true);
+    try {
+      const reader = new FileReader();
+      reader.onload = async (event) => {
+        const base64 = (event.target?.result as string).split(",")[1];
+        if (!base64) return;
+
+        try {
+          await uploadExcelMutation.mutateAsync({
+            fileBase64: base64,
+            fileName: file.name,
+          });
+          showMessage(
+            "Excelファイルを取り込みました",
+            "success"
+          );
+          e.target.value = "";
+        } catch (err: any) {
+          showMessage(
+            err.message || "ファイルの取り込みに失敗しました",
+            "error"
+          );
+        }
+      };
+      reader.readAsDataURL(file);
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  // 新規作成モード：回答生成
+  const handleGenerateCreate = async () => {
+    if (!createInquiry.trim()) {
+      showMessage("問い合わせ内容を入力してください", "error");
+      return;
+    }
+
+    setIsLoading(true);
+    try {
+      const response = await generateResponseMutation.mutateAsync({
+        inquiry: createInquiry,
+      });
+      const responseText = typeof response.response === 'string' ? response.response : JSON.stringify(response.response);
+      setCreateResponse(responseText);
+
+      // 会話を保存
+      await saveConversationMutation.mutateAsync({
+        turnNumber: 1,
+        userInquiry: createInquiry,
+        aiResponse: responseText,
+      });
+    } catch (err: any) {
+      showMessage(
+        err.message || "回答生成に失敗しました",
+        "error"
+      );
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  // ラリーモード：回答生成
+  const handleGenerateRally = async () => {
+    // 最後に入力された問い合わせまでを処理
+    const lastFilledIndex = rallyInquiries.findLastIndex((q) => q.trim());
+    if (lastFilledIndex === -1) {
+      showMessage("問い合わせを入力してください", "error");
+      return;
+    }
+
+    setIsLoading(true);
+    try {
+      const newTurns = [...rallyTurns];
+
+      for (let i = newTurns.length; i <= lastFilledIndex; i++) {
+        const inquiry = rallyInquiries[i];
+        if (!inquiry.trim()) continue;
+
+        const response = await generateResponseMutation.mutateAsync({
+          inquiry,
+          sessionId: sessionId || undefined,
+        });
+        const responseText = typeof response.response === 'string' ? response.response : JSON.stringify(response.response);
+
+        newTurns.push({
+          inquiry,
+          response: responseText,
+        });
+
+        // 会話を保存
+        const result = await saveConversationMutation.mutateAsync({
+          sessionId: sessionId || undefined,
+          turnNumber: i + 1,
+          userInquiry: inquiry,
+          aiResponse: responseText,
+        });
+
+        if (!sessionId) {
+          setSessionId(result.sessionId);
+        }
+      }
+
+      setRallyTurns(newTurns);
+      showMessage("回答を生成しました", "success");
+    } catch (err: any) {
+      showMessage(
+        err.message || "回答生成に失敗しました",
+        "error"
+      );
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  // ラリーモードリセット
+  const handleRallyReset = () => {
+    setSessionId(null);
+    setRallyTurns([]);
+    setRallyInquiries(["", "", "", ""]);
+  };
+
+  if (!isAuthenticated) {
+    return (
+      <div className="min-h-screen bg-cream flex items-center justify-center">
+        <p className="text-navy">認証してください</p>
+      </div>
+    );
+  }
+
+  return (
+    <div className="min-h-screen bg-cream">
+      {/* ヘッダー */}
+      <header className="bg-white border-b border-[#e0d5c7] shadow-soft">
+        <div className="max-w-6xl mx-auto px-4 py-4 flex justify-between items-center">
+          <h1 className="text-2xl font-bold text-navy">
+            お問い合わせ対応AI
+          </h1>
+          <button
+            onClick={() => {
+              logout();
+              window.location.href = "/";
+            }}
+            className="flex items-center gap-2 px-4 py-2 text-navy hover:bg-[#f5f0e8] rounded-lg transition-colors"
+          >
+            <LogOut className="w-4 h-4" />
+            ログアウト
+          </button>
+        </div>
+      </header>
+
+      {/* メッセージ表示 */}
+      {message && (
+        <div
+          className={`max-w-6xl mx-auto mt-4 px-4 py-3 rounded-lg ${
+            messageType === "success"
+              ? "bg-green-100 text-green-800"
+              : "bg-red-100 text-red-800"
+          }`}
+        >
+          {message}
+        </div>
+      )}
+
+      {/* メインコンテンツ */}
+      <main className="max-w-6xl mx-auto px-4 py-8">
+        {/* モード切り替えボタン */}
+        <div className="flex gap-4 mb-8 flex-wrap">
+          <button
+            onClick={() => {
+              setMode("upload");
+              setCreateInquiry("");
+              setCreateResponse("");
+            }}
+            className={`flex items-center gap-2 px-6 py-3 rounded-lg font-semibold transition-all ${
+              mode === "upload"
+                ? "btn-gold"
+                : "bg-white border-2 border-[#d4af37] text-navy hover:bg-[#faf6f1]"
+            }`}
+          >
+            <Upload className="w-5 h-5" />
+            Excel取り込み
+          </button>
+
+          <button
+            onClick={() => {
+              setMode("create");
+              setCreateInquiry("");
+              setCreateResponse("");
+            }}
+            className={`flex items-center gap-2 px-6 py-3 rounded-lg font-semibold transition-all ${
+              mode === "create"
+                ? "btn-gold"
+                : "bg-white border-2 border-[#d4af37] text-navy hover:bg-[#faf6f1]"
+            }`}
+          >
+            <MessageSquare className="w-5 h-5" />
+            新規作成
+          </button>
+
+          <button
+            onClick={() => {
+              setMode("rally");
+              handleRallyReset();
+            }}
+            className={`flex items-center gap-2 px-6 py-3 rounded-lg font-semibold transition-all ${
+              mode === "rally"
+                ? "btn-gold"
+                : "bg-white border-2 border-[#d4af37] text-navy hover:bg-[#faf6f1]"
+            }`}
+          >
+            <Repeat2 className="w-5 h-5" />
+            ラリーモード
+          </button>
+        </div>
+
+        {/* Excel取り込みモード */}
+        {mode === "upload" && (
+          <div className="card-elevated">
+            <h2 className="text-2xl font-bold text-navy mb-6">
+              Excelファイル取り込み
+            </h2>
+            <p className="text-secondary mb-6">
+              A列に問い合わせ内容、B列に回答内容が入ったExcelファイルをアップロードしてください。
+              <br />
+              取り込まれたデータはデータベースに永続保存され、AI回答生成時に参照されます。
+            </p>
+
+            <div className="border-2 border-dashed border-[#d4af37] rounded-lg p-8 text-center hover:bg-[#faf6f1] transition-colors">
+              <input
+                type="file"
+                accept=".xlsx,.xls"
+                onChange={handleExcelUpload}
+                disabled={isLoading}
+                className="hidden"
+                id="excel-upload"
+              />
+              <label
+                htmlFor="excel-upload"
+                className="cursor-pointer flex flex-col items-center gap-4"
+              >
+                <Upload className="w-12 h-12 text-[#d4af37]" />
+                <div>
+                  <p className="font-semibold text-navy">
+                    ファイルをドラッグ&ドロップ
+                  </p>
+                  <p className="text-sm text-secondary">
+                    または、クリックしてファイルを選択
+                  </p>
+                </div>
+              </label>
+            </div>
+          </div>
+        )}
+
+        {/* 新規作成モード */}
+        {mode === "create" && (
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-8">
+            {/* 入力セクション */}
+            <div className="card-elevated">
+              <h2 className="text-2xl font-bold text-navy mb-6">
+                問い合わせ入力
+              </h2>
+
+              <div className="space-y-4">
+                <div>
+                  <label className="label-navy">問い合わせ内容</label>
+                  <textarea
+                    value={createInquiry}
+                    onChange={(e) => setCreateInquiry(e.target.value)}
+                    placeholder="顧客からの問い合わせ内容を入力してください"
+                    className="textarea-cream h-32"
+                    disabled={isLoading}
+                  />
+                </div>
+
+                <button
+                  onClick={handleGenerateCreate}
+                  disabled={isLoading || !createInquiry.trim()}
+                  className="btn-gold w-full disabled:opacity-50"
+                >
+                  {isLoading ? "生成中..." : "回答を生成"}
+                </button>
+              </div>
+            </div>
+
+            {/* 回答表示セクション */}
+            <div className="card-elevated">
+              <h2 className="text-2xl font-bold text-navy mb-6">
+                AI生成回答
+              </h2>
+
+              {createResponse ? (
+                <div className="prose prose-sm max-w-none">
+                  <Streamdown>{createResponse}</Streamdown>
+                </div>
+              ) : (
+                <p className="text-secondary text-center py-8">
+                  回答がここに表示されます
+                </p>
+              )}
+            </div>
+          </div>
+        )}
+
+        {/* ラリーモード */}
+        {mode === "rally" && (
+          <div className="space-y-6">
+            {/* ラリーターン入力 */}
+            {[0, 1, 2, 3].map((index) => (
+              <div key={index} className="card-elevated">
+                <h3 className="text-lg font-bold text-navy mb-4">
+                  {index + 1}往復目
+                </h3>
+
+                <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+                  {/* 問い合わせ入力 */}
+                  <div>
+                    <label className="label-navy">問い合わせ内容</label>
+                    <textarea
+                      value={rallyInquiries[index]}
+                      onChange={(e) => {
+                        const newInquiries = [...rallyInquiries];
+                        newInquiries[index] = e.target.value;
+                        setRallyInquiries(newInquiries);
+                      }}
+                      placeholder={`${index + 1}番目の問い合わせを入力`}
+                      className="textarea-cream h-24"
+                      disabled={isLoading}
+                    />
+                  </div>
+
+                  {/* 回答表示 */}
+                  <div>
+                    <label className="label-navy">AI生成回答</label>
+                    <div className="h-24 bg-white border-2 border-[#e0d5c7] rounded-lg p-3 overflow-y-auto">
+                      {rallyTurns[index] ? (
+                        <Streamdown>{rallyTurns[index].response}</Streamdown>
+                      ) : (
+                        <p className="text-secondary text-sm">
+                          回答がここに表示されます
+                        </p>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              </div>
+            ))}
+
+            {/* ラリーモード操作ボタン */}
+            <div className="flex gap-4 justify-center">
+              <button
+                onClick={handleGenerateRally}
+                disabled={isLoading || !rallyInquiries.some((q) => q.trim())}
+                className="btn-gold disabled:opacity-50"
+              >
+                {isLoading ? "生成中..." : "回答を生成"}
+              </button>
+
+              <button
+                onClick={handleRallyReset}
+                disabled={isLoading}
+                className="btn-secondary-cream"
+              >
+                リセット
+              </button>
+            </div>
+          </div>
+        )}
+      </main>
+    </div>
+  );
+}
