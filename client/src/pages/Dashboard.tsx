@@ -161,8 +161,22 @@ export default function Dashboard() {
         // 既に回答がある場合はスキップ
         if (newResponses[i]?.trim()) continue;
 
+        // 過去のやり取りをすべて含めたプロンプトを構築
+        let fullInquiry = inquiry;
+        if (i > 0) {
+          const previousContext: string[] = [];
+          for (let j = 0; j < i; j++) {
+            if (rallyInquiries[j]?.trim() && newResponses[j]?.trim()) {
+              previousContext.push(`【${j + 1}往復目】\nユーザー: ${rallyInquiries[j]}\nAI: ${newResponses[j]}`);
+            }
+          }
+          if (previousContext.length > 0) {
+            fullInquiry = `これまでのやり取り:\n${previousContext.join("\n\n")}\n\n【${i + 1}往復目】\n新しい質問: ${inquiry}`;
+          }
+        }
+
         const response = await generateResponseMutation.mutateAsync({
-          inquiry,
+          inquiry: fullInquiry,
           sessionId: sessionId || undefined,
         });
         const responseText = typeof response.response === 'string' ? response.response : JSON.stringify(response.response);
@@ -203,50 +217,57 @@ export default function Dashboard() {
 
   if (!isAuthenticated) {
     return (
-      <div className="min-h-screen bg-cream flex items-center justify-center">
-        <p className="text-navy">認証してください</p>
+      <div className="min-h-screen bg-gradient-to-br from-[#f0fdf4] to-[#dcfce7] flex items-center justify-center p-4">
+        <div className="text-center text-[#1f2937]">
+          <p className="text-lg">認証が必要です</p>
+        </div>
       </div>
     );
   }
 
   return (
-    <div className="min-h-screen bg-cream">
+    <div className="min-h-screen bg-gradient-to-br from-[#f0fdf4] to-[#dcfce7]">
       {/* ヘッダー */}
-      <header className="bg-white border-b-2 border-[#d1fae5] shadow-soft">
-        <div className="max-w-6xl mx-auto px-4 py-6">
-          <div className="flex justify-between items-center mb-4">
-            <h1 className="text-3xl font-bold text-[#064e3b]">
-              お問い合わせ対応AI
-            </h1>
-            <button
-              onClick={() => {
-                logout();
-                window.location.href = "/";
-              }}
-              className="flex items-center gap-2 px-4 py-2 text-[#10b981] hover:bg-[#ecfdf5] rounded-lg transition-colors border border-[#d1fae5]"
-            >
-              <LogOut className="w-4 h-4" />
-              ログアウト
-            </button>
-          </div>
-          {/* 統計情報 */}
-          <div className="flex gap-8 text-sm text-[#047857] flex-wrap bg-[#f0fdf4] p-4 rounded-lg border border-[#d1fae5]">
-            <div className="flex items-center gap-2">
-              <span className="font-semibold text-[#064e3b]">📊 登録件数:</span> 
-              <span className="font-bold text-[#10b981]">{statisticsQuery.data?.totalCount || 0}件</span>
+      <header className="bg-white border-b-2 border-[#10b981] shadow-sm">
+        <div className="max-w-6xl mx-auto px-4 py-4 flex items-center justify-between">
+          <div className="flex items-center gap-3">
+            <div className="w-10 h-10 bg-gradient-to-br from-[#10b981] to-[#34d399] rounded-full flex items-center justify-center text-white font-bold">
+              AI
             </div>
-            <div className="flex items-center gap-2">
-              <span className="font-semibold text-[#064e3b]">📥 本日取り込み:</span> 
-              <span className="font-bold text-[#10b981]">{statisticsQuery.data?.todayCount || 0}件</span>
-            </div>
-            {statisticsQuery.data?.lastUploadedAt && (
-              <div className="flex items-center gap-2">
-                <span className="font-semibold text-[#064e3b]">🕐 最終更新:</span> 
-                <span className="font-bold text-[#10b981]">{new Date(statisticsQuery.data.lastUploadedAt).toLocaleString("ja-JP")}</span>
-              </div>
-            )}
+            <h1 className="text-2xl font-bold text-navy">お問い合わせ対応AI</h1>
           </div>
+          <button
+            onClick={logout}
+            className="flex items-center gap-2 px-4 py-2 text-[#10b981] border border-[#10b981] rounded-lg hover:bg-[#f0fdf4] transition-colors"
+          >
+            <LogOut className="w-4 h-4" />
+            ログアウト
+          </button>
         </div>
+
+        {/* 統計情報 */}
+        {statisticsQuery.data && (
+          <div className="bg-[#f0fdf4] border-t border-[#d1fae5] px-4 py-3">
+            <div className="max-w-6xl mx-auto flex gap-6 text-sm">
+              <div>
+                <span className="text-secondary">登録件数:</span>
+                <span className="font-bold text-navy ml-2">{statisticsQuery.data.totalCount}件</span>
+              </div>
+              <div>
+                <span className="text-secondary">本日取り込み:</span>
+                <span className="font-bold text-navy ml-2">{statisticsQuery.data.todayCount}件</span>
+              </div>
+              <div>
+                <span className="text-secondary">最終更新:</span>
+                <span className="font-bold text-navy ml-2">
+                  {statisticsQuery.data.lastUploadedAt
+                    ? new Date(statisticsQuery.data.lastUploadedAt).toLocaleString("ja-JP")
+                    : "未取り込み"}
+                </span>
+              </div>
+            </div>
+          </div>
+        )}
       </header>
 
       {/* メッセージ表示 */}
@@ -397,47 +418,31 @@ export default function Dashboard() {
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-8">
             {/* 入力セクション */}
             <div className="card-elevated">
-              <h2 className="text-2xl font-bold text-navy mb-6">
-                問い合わせ入力
-              </h2>
-
-              <div className="space-y-4">
-                <div>
-                  <label className="label-navy">問い合わせ内容</label>
-                  <textarea
-                    value={createInquiry}
-                    onChange={(e) => setCreateInquiry(e.target.value)}
-                    placeholder="顧客からの問い合わせ内容を入力してください"
-                    className="textarea-cream h-32"
-                    disabled={isLoading}
-                  />
-                </div>
-
-                <button
-                  onClick={handleGenerateCreate}
-                  disabled={isLoading || !createInquiry.trim()}
-                  className="btn-gold w-full disabled:opacity-50"
-                >
-                  {isLoading ? "生成中..." : "回答を生成"}
-                </button>
-              </div>
+              <h2 className="text-xl font-bold text-navy mb-4">問い合わせ内容</h2>
+              <textarea
+                value={createInquiry}
+                onChange={(e) => setCreateInquiry(e.target.value)}
+                placeholder="顧客からの問い合わせ内容を入力してください"
+                className="w-full h-32 p-4 border border-[#d1fae5] rounded-lg focus:outline-none focus:ring-2 focus:ring-[#10b981]"
+              />
+              <button
+                onClick={handleGenerateCreate}
+                disabled={isLoading}
+                className="mt-4 w-full btn-gold disabled:opacity-50"
+              >
+                {isLoading ? "生成中..." : "回答を生成"}
+              </button>
             </div>
 
-            {/* 回答表示セクション */}
+            {/* 出力セクション */}
             <div className="card-elevated">
-              <h2 className="text-2xl font-bold text-navy mb-6">
-                AI生成回答
-              </h2>
-
-              {createResponse ? (
-                <div className="prose prose-sm max-w-none">
-                  <Streamdown>{createResponse}</Streamdown>
-                </div>
-              ) : (
-                <p className="text-secondary text-center py-8">
-                  回答がここに表示されます
-                </p>
-              )}
+              <h2 className="text-xl font-bold text-navy mb-4">AI生成回答（編集可能）</h2>
+              <textarea
+                value={createResponse}
+                onChange={(e) => setCreateResponse(e.target.value)}
+                placeholder="生成された回答がここに表示されます"
+                className="w-full h-32 p-4 border border-[#d1fae5] rounded-lg focus:outline-none focus:ring-2 focus:ring-[#10b981]"
+              />
             </div>
           </div>
         )}
@@ -445,63 +450,150 @@ export default function Dashboard() {
         {/* ラリーモード */}
         {mode === "rally" && (
           <div className="space-y-6">
-            {/* ラリーターン入力 */}
-            {[0, 1, 2, 3].map((index) => (
-              <div key={index} className="card-elevated">
-                <h3 className="text-lg font-bold text-navy mb-4">
-                  {index + 1}往復目
-                </h3>
-
-                <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-                  {/* 問い合わせ入力 */}
-                  <div>
-                    <label className="label-navy">問い合わせ内容</label>
-                    <textarea
-                      value={rallyInquiries[index]}
-                      onChange={(e) => {
-                        const newInquiries = [...rallyInquiries];
-                        newInquiries[index] = e.target.value;
-                        setRallyInquiries(newInquiries);
-                      }}
-                      placeholder={`${index + 1}番目の問い合わせを入力`}
-                      className="textarea-cream h-24"
-                      disabled={isLoading}
-                    />
-                  </div>
-
-                  {/* 回答入力欄（編集可能） */}
-                  <div>
-                    <label className="label-navy">AI生成回答（編集可能）</label>
-                    <textarea
-                      value={rallyResponses[index]}
-                      onChange={(e) => {
-                        const newResponses = [...rallyResponses];
-                        newResponses[index] = e.target.value;
-                        setRallyResponses(newResponses);
-                      }}
-                      placeholder="回答がここに表示されます（編集可能）"
-                      className="textarea-cream h-24"
-                      disabled={isLoading}
-                    />
-                  </div>
+            {/* 1往復目 */}
+            <div className="card-elevated">
+              <h3 className="text-lg font-bold text-navy mb-4">1往復目</h3>
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+                <div>
+                  <label className="block text-sm font-semibold text-navy mb-2">問い合わせ内容</label>
+                  <textarea
+                    value={rallyInquiries[0]}
+                    onChange={(e) => {
+                      const newInquiries = [...rallyInquiries];
+                      newInquiries[0] = e.target.value;
+                      setRallyInquiries(newInquiries);
+                    }}
+                    placeholder="1通目の問い合わせを入力"
+                    className="w-full h-24 p-3 border border-[#d1fae5] rounded-lg focus:outline-none focus:ring-2 focus:ring-[#10b981]"
+                  />
+                </div>
+                <div>
+                  <label className="block text-sm font-semibold text-navy mb-2">AI生成回答（編集可能）</label>
+                  <textarea
+                    value={rallyResponses[0]}
+                    onChange={(e) => {
+                      const newResponses = [...rallyResponses];
+                      newResponses[0] = e.target.value;
+                      setRallyResponses(newResponses);
+                    }}
+                    placeholder="生成された回答がここに表示されます"
+                    className="w-full h-24 p-3 border border-[#d1fae5] rounded-lg focus:outline-none focus:ring-2 focus:ring-[#10b981]"
+                  />
                 </div>
               </div>
-            ))}
+            </div>
 
-            {/* ラリーモード操作ボタン */}
-            <div className="flex gap-4 justify-center">
+            {/* 2往復目 */}
+            <div className="card-elevated">
+              <h3 className="text-lg font-bold text-navy mb-4">2往復目</h3>
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+                <div>
+                  <label className="block text-sm font-semibold text-navy mb-2">問い合わせ内容</label>
+                  <textarea
+                    value={rallyInquiries[1]}
+                    onChange={(e) => {
+                      const newInquiries = [...rallyInquiries];
+                      newInquiries[1] = e.target.value;
+                      setRallyInquiries(newInquiries);
+                    }}
+                    placeholder="2通目の問い合わせを入力"
+                    className="w-full h-24 p-3 border border-[#d1fae5] rounded-lg focus:outline-none focus:ring-2 focus:ring-[#10b981]"
+                  />
+                </div>
+                <div>
+                  <label className="block text-sm font-semibold text-navy mb-2">AI生成回答（編集可能）</label>
+                  <textarea
+                    value={rallyResponses[1]}
+                    onChange={(e) => {
+                      const newResponses = [...rallyResponses];
+                      newResponses[1] = e.target.value;
+                      setRallyResponses(newResponses);
+                    }}
+                    placeholder="生成された回答がここに表示されます"
+                    className="w-full h-24 p-3 border border-[#d1fae5] rounded-lg focus:outline-none focus:ring-2 focus:ring-[#10b981]"
+                  />
+                </div>
+              </div>
+            </div>
+
+            {/* 3往復目 */}
+            <div className="card-elevated">
+              <h3 className="text-lg font-bold text-navy mb-4">3往復目</h3>
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+                <div>
+                  <label className="block text-sm font-semibold text-navy mb-2">問い合わせ内容</label>
+                  <textarea
+                    value={rallyInquiries[2]}
+                    onChange={(e) => {
+                      const newInquiries = [...rallyInquiries];
+                      newInquiries[2] = e.target.value;
+                      setRallyInquiries(newInquiries);
+                    }}
+                    placeholder="3通目の問い合わせを入力"
+                    className="w-full h-24 p-3 border border-[#d1fae5] rounded-lg focus:outline-none focus:ring-2 focus:ring-[#10b981]"
+                  />
+                </div>
+                <div>
+                  <label className="block text-sm font-semibold text-navy mb-2">AI生成回答（編集可能）</label>
+                  <textarea
+                    value={rallyResponses[2]}
+                    onChange={(e) => {
+                      const newResponses = [...rallyResponses];
+                      newResponses[2] = e.target.value;
+                      setRallyResponses(newResponses);
+                    }}
+                    placeholder="生成された回答がここに表示されます"
+                    className="w-full h-24 p-3 border border-[#d1fae5] rounded-lg focus:outline-none focus:ring-2 focus:ring-[#10b981]"
+                  />
+                </div>
+              </div>
+            </div>
+
+            {/* 4往復目 */}
+            <div className="card-elevated">
+              <h3 className="text-lg font-bold text-navy mb-4">4往復目</h3>
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+                <div>
+                  <label className="block text-sm font-semibold text-navy mb-2">問い合わせ内容</label>
+                  <textarea
+                    value={rallyInquiries[3]}
+                    onChange={(e) => {
+                      const newInquiries = [...rallyInquiries];
+                      newInquiries[3] = e.target.value;
+                      setRallyInquiries(newInquiries);
+                    }}
+                    placeholder="4通目の問い合わせを入力"
+                    className="w-full h-24 p-3 border border-[#d1fae5] rounded-lg focus:outline-none focus:ring-2 focus:ring-[#10b981]"
+                  />
+                </div>
+                <div>
+                  <label className="block text-sm font-semibold text-navy mb-2">AI生成回答（編集可能）</label>
+                  <textarea
+                    value={rallyResponses[3]}
+                    onChange={(e) => {
+                      const newResponses = [...rallyResponses];
+                      newResponses[3] = e.target.value;
+                      setRallyResponses(newResponses);
+                    }}
+                    placeholder="生成された回答がここに表示されます"
+                    className="w-full h-24 p-3 border border-[#d1fae5] rounded-lg focus:outline-none focus:ring-2 focus:ring-[#10b981]"
+                  />
+                </div>
+              </div>
+            </div>
+
+            {/* 生成ボタン */}
+            <div className="flex gap-4">
               <button
                 onClick={handleGenerateRally}
-                disabled={isLoading || !rallyInquiries.some((q) => q.trim())}
-                className="btn-gold disabled:opacity-50"
+                disabled={isLoading}
+                className="flex-1 btn-gold disabled:opacity-50"
               >
                 {isLoading ? "生成中..." : "回答を生成"}
               </button>
-
               <button
                 onClick={handleRallyReset}
-                disabled={isLoading}
-                className="btn-secondary-cream"
+                className="px-6 py-3 bg-white border-2 border-[#10b981] text-[#10b981] rounded-lg font-semibold hover:bg-[#ecfdf5] transition-all"
               >
                 リセット
               </button>
