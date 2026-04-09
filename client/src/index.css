@@ -385,7 +385,7 @@ body::after {
 }
 
 .hover-glow {
-  @apply hover:shadow-elevated transition-all;
+  @apply hover:shadow-lg transition-all;
 }
 
 /* グラデーション */
